@@ -1,4 +1,4 @@
-# PES 2017 — port Nintendo Switch (Pes2017-NX)
+# PES 2017 — port Nintendo Switch (Pes2017-Switch)
 
 Rekompilasi *Pro Evolution Soccer 2017* (Xbox 360, Europe, `default.xex` v0x12, Title ID `0x4A3007D1`)
 dari PowerPC ke C++ dengan XenonRecomp, dijalankan sebagai homebrew NRO dengan libnx dan driver Vulkan
