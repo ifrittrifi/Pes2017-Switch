@@ -11,6 +11,8 @@ namespace platform
     // short sleeps; and a release build there finds the terminal it was
     // started from, if any.
     void Initialise();
+    // What Initialise read from the settings file (config.ini), for the log; empty if none.
+    const char* ConfigSummary();
 
     // The system's id for the calling thread, as a profiler shows it.
     uint32_t ThreadId();

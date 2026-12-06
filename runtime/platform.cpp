@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 void platform::Initialise() {}
+const char* platform::ConfigSummary() { return ""; }
 uint32_t platform::ThreadId() { return uint32_t(gettid()); }
 bool platform::IsMainThread() { return gettid() == getpid(); }
 

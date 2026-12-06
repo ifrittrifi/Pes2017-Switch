@@ -1,3 +1,4 @@
+#include <string>
 #include "../platform.h"
 
 #include "../../switch/source/input.h"
@@ -121,6 +122,9 @@ namespace
     }
 }
 
+namespace { std::string g_configSummary; }
+const char* platform::ConfigSummary() { return g_configSummary.c_str(); }
+
 void platform::Initialise()
 {
     g_mainThreadId = CurrentThreadId();
@@ -164,6 +168,7 @@ void platform::Initialise()
     // KEY=VALUE a line (# or ; starts a comment, [sections] are ignored), read before anything
     // looks at its variables.
     FILE* env = std::fopen("sdmc:/switch/pes2017/config.ini", "r");
+    g_configSummary = env ? "config.ini read:" : "config.ini not found (made with defaults)";
     if (!env)
     {
         // First run: write the settings file with its defaults, for the player to edit.
@@ -221,6 +226,7 @@ void platform::Initialise()
             if (is("true") || is("on") || is("yes")) value = const_cast<char*>("1");
             else if (is("false") || is("off") || is("no")) value = const_cast<char*>("0");
             setenv(text, value, 1);
+            if (g_configSummary.size() < 1800) { g_configSummary += ' '; g_configSummary += text; g_configSummary += '='; g_configSummary += value; }
         }
         std::fclose(env);
     }

@@ -279,6 +279,7 @@ int pes17::Run(int argc, char** argv)
 
     LOGI("--- PES 2017 recompilation runtime (%s) ---", PES17_TITLE_NAME);
     if (!kept.empty()) LOGI("settings: %s", kept.c_str());
+    if (*platform::ConfigSummary()) LOGI("%s", platform::ConfigSummary());
 
     // A player starts the executable with no arguments (runtime/install/); a
     // development run names the image, a flat PE or the XEX, and the game folder.
