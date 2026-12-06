@@ -920,7 +920,7 @@ void vk::renderer::Swap(uint32_t frontBuffer)
     // says why (shaders still being built, write-backs, a GPU that fell behind), and a run
     // of slow frames takes a frame dump by itself, so one session records the entrance, the
     // celebration and the high ball without anyone pressing a button.
-    // PES17_SPIKE_MS (70), PES17_AUTO_DUMP (on; at most 12 a session, one for each kind of scene, 15 s apart).
+    // PES17_SPIKE_MS (70), PES17_AUTO_DUMP (off; when on, at most 12 a session, one for each kind of scene, 15 s apart).
     {
         using Clock = std::chrono::steady_clock;
         static Clock::time_point last{};
@@ -928,7 +928,7 @@ void vk::renderer::Swap(uint32_t frontBuffer)
         static uint32_t slot = 0, logged = 0, dumps = 0, seenBuckets = 0;
         static uint64_t pPending = 0, pWb = 0, pDraws = 0, pRec = 0, pSkipped = 0, lastLogTick = 0, lastDumpTick = 0;
         static const double spikeMs = std::max(20.0, env::Real("PES17_SPIKE_MS", 70.0));
-        static const bool autoDumps = env::Real("PES17_AUTO_DUMP", 1.0) > 0.0;
+        static const bool autoDumps = env::Real("PES17_AUTO_DUMP", 0.0) > 0.0;
         const auto now = Clock::now();
         const auto delta = [](uint64_t cur, uint64_t before) { return cur >= before ? cur - before : cur; };
         if (last != Clock::time_point{})
