@@ -42,7 +42,7 @@ lalu mengulang instruksi. Desain ini dari bo2-360-nx, yang sudah jalan di konsol
 4. Log ada di `sdmc:/switch/pes2017/pes2017-switch.log`. Kalau crash, ada juga
    `sdmc:/switch/pes2017/crash.log`. Kirim kedua file itu, bersama `pes17.map` dari artifact build yang sama.
 
-Clock CPU/GPU/memori diatur dari dalam game (tanpa sys-clk): CPU 1224, GPU 614 (768 docked), memori 1600 MHz (bisa diubah di config.ini).
+Clock CPU/GPU/memori hanya dari `config.ini` (`pes2017_cpu_mhz`, `pes2017_gpu_mhz`, `pes2017_mem_mhz`); tanpa nilai di file, clock dibiarkan seperti sistem (atau sys-clk).
 
 ## Pengaturan: `sdmc:/switch/pes2017/config.ini`
 
