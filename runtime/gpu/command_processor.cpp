@@ -1,6 +1,7 @@
 // The command processor: executes the PM4 stream the title's own D3D9 builds,
 // the way the Xenos front end does -- registers, constants, shader loads,
 // memory writes, waits, events and draws, in stream order.
+#include "../fence_wait.h"
 #include <ppc_recomp_shared.h>
 #include "internal.h"
 #include "../pacing_trace.h"
@@ -712,8 +713,9 @@ namespace
             // have run -- which is how D3D's fence, the arena's progress
             // report, tells the title they are done.
             gpu::backend::BeforeCompletion();
-            if (ArenaProgress(address, value)) break;
+            if (ArenaProgress(address, value)) { fence_wait::Signal(); break; }
             WritePhysical(address, (initiator >> 31) ? uint32_t(PPC_QueryTimebase()) : value);
+            fence_wait::Signal();
             break;
         }
 
@@ -725,6 +727,7 @@ namespace
             s.Next();
             const uint32_t address = s.Next();
             WritePhysical(address, s.Next());
+            fence_wait::Signal();
             break;
         }
 

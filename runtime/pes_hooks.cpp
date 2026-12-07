@@ -5,6 +5,7 @@
 #include "log.h"
 #include "crash.h"
 #include "kernel/kernel.h"
+#include "fence_wait.h"
 #include <cstring>
 #include <string>
 #include "gpu/gpu.h"
@@ -22,12 +23,12 @@
 // that will move the word gets it, and the phone stays cool.
 GUEST_HOOK(823F7C38)
 {
+    const uint32_t seen = fence_wait::Seen();
     GUEST_ORIG(823F7C38)(ctx, base);
     if (ctx.r3.u32 == 1)
     {
-        // A yield costs a syscall; a very short sleep lets the core idle. Short
-        // enough that the frame is not delayed by it (the fence moves in ms).
-        std::this_thread::sleep_for(std::chrono::microseconds(100));
+        // Sleeps on the fence's wake-up (fence_wait.h) and falls back to a short timeout.
+        fence_wait::Wait(seen, 300);
     }
 }
 
