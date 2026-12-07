@@ -36,7 +36,15 @@ namespace
 
     struct Bucket { uint32_t key, count; };   // key: (slot << 25 | offset >> 2) + 1
 
+    // Who a waiting thread was called by: the return addresses of the first frames above the
+    // system call, read through the frame pointer chain. Only samples taken inside a system call.
+    constexpr uint32_t kChainTable = 1u << 12;
+    constexpr uint32_t kChainDepth = 3;
+    struct Chain { uint32_t slot, count; uint32_t ret[kChainDepth]; };
+
     Slot g_slots[kMaxThreads];
+    Chain g_chains[kChainTable];
+    uint32_t g_chainDropped = 0;
     Mutex g_lock;
     Bucket g_table[kTableSize];
     uint32_t g_dropped = 0;
@@ -67,6 +75,45 @@ namespace
             if (!b.key) { b.key = key; b.count = 1; return; }
         }
         ++g_dropped;
+    }
+
+    // Reads one 64-bit word of the sampled thread's stack; false unless the page is readable memory.
+    bool ReadWord(uint64_t address, uint64_t& value)
+    {
+        if ((address & 7) || address < 0x10000) return false;
+        MemoryInfo info;
+        u32 page;
+        if (R_FAILED(svcQueryMemory(&info, &page, address))) return false;
+        if (!(info.perm & Perm_R) || info.type == MemType_Unmapped) return false;
+        if (address + 8 > info.addr + info.size) return false;
+        value = *reinterpret_cast<const uint64_t*>(address);
+        return true;
+    }
+
+    void AddChain(uint32_t slot, const ThreadContext& context)
+    {
+        uint32_t ret[kChainDepth]{};
+        uint32_t found = 0;
+        if (InModule(context.lr)) ret[found++] = uint32_t(context.lr - g_base);
+        uint64_t fp = context.fp;
+        for (uint32_t depth = 0; depth < 6 && found < kChainDepth; ++depth)
+        {
+            uint64_t next = 0, back = 0;
+            if (!ReadWord(fp, next) || !ReadWord(fp + 8, back)) break;
+            if (InModule(back)) ret[found++] = uint32_t(back - g_base);
+            if (next <= fp) break;   // the stack grows down, so frames go up
+            fp = next;
+        }
+        if (!found) return;
+        uint32_t hash = slot * 2654435761u;
+        for (uint32_t r : ret) hash = (hash ^ r) * 2246822519u;
+        for (uint32_t probe = 0; probe < 32; ++probe)
+        {
+            Chain& c = g_chains[(hash + probe) & (kChainTable - 1)];
+            if (c.count && c.slot == slot && c.ret[0] == ret[0] && c.ret[1] == ret[1] && c.ret[2] == ret[2]) { ++c.count; return; }
+            if (!c.count) { c.slot = slot; c.count = 1; for (uint32_t i = 0; i < kChainDepth; ++i) c.ret[i] = ret[i]; return; }
+        }
+        ++g_chainDropped;
     }
 
     void Write(const std::string& text)
@@ -101,6 +148,10 @@ namespace
         }
         for (const Bucket& b : g_table) if (b.key) buckets.push_back(b);
         std::memset(g_table, 0, sizeof g_table);
+        std::vector<Chain> chains;
+        for (const Chain& c : g_chains) if (c.count) chains.push_back(c);
+        std::memset(g_chains, 0, sizeof g_chains);
+        g_chainDropped = 0;
         const uint32_t dropped = g_dropped;
         g_dropped = 0;
         mutexUnlock(&g_lock);
@@ -131,6 +182,16 @@ namespace
                 if (shown++ == kLinesPerThread) break;
                 std::snprintf(line, sizeof line, "  %5.1f%%  image+0x%x\n", 100.0 * b.count / r.samples,
                               ((b.key - 1) & 0x1FFFFFF) << 2);
+                out += line;
+            }
+            // Where its system calls were made from (the map of the waits).
+            std::vector<const Chain*> mine;
+            for (const Chain& c : chains) if (c.slot == r.slot) mine.push_back(&c);
+            std::sort(mine.begin(), mine.end(), [](const Chain* a, const Chain* b) { return a->count > b->count; });
+            for (size_t i = 0; i < mine.size() && i < 8; ++i)
+            {
+                std::snprintf(line, sizeof line, "  wait %5.1f%%  image+0x%x <- 0x%x <- 0x%x\n",
+                              100.0 * mine[i]->count / r.samples, mine[i]->ret[0], mine[i]->ret[1], mine[i]->ret[2]);
                 out += line;
             }
         }
@@ -171,7 +232,7 @@ namespace
                 // In a system call the caller says more than the svc instruction does.
                 Add(i, svc && InModule(context.lr) ? context.lr : pc);
                 ++s.samples;
-                if (svc) ++s.inSvc;
+                if (svc) { ++s.inSvc; AddChain(i, context); }
             }
             mutexUnlock(&g_lock);
 

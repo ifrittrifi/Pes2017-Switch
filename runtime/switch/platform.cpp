@@ -1,3 +1,4 @@
+#include <string>
 #include "../platform.h"
 
 #include "../../switch/source/input.h"
@@ -121,6 +122,9 @@ namespace
     }
 }
 
+namespace { std::string g_configSummary; }
+const char* platform::ConfigSummary() { return g_configSummary.c_str(); }
+
 void platform::Initialise()
 {
     g_mainThreadId = CurrentThreadId();
@@ -164,6 +168,7 @@ void platform::Initialise()
     // KEY=VALUE a line (# or ; starts a comment, [sections] are ignored), read before anything
     // looks at its variables.
     FILE* env = std::fopen("sdmc:/switch/pes2017/config.ini", "r");
+    g_configSummary = env ? "config.ini read:" : "config.ini not found (made with defaults)";
     if (!env)
     {
         // First run: write the settings file with its defaults, for the player to edit.
@@ -171,8 +176,8 @@ void platform::Initialise()
         {
             std::fputs(
                 "[log]\npes2017_report=true\npes2017_gpu_timing=true\npes2017_fps_counter=true\npes2017_spike_ms=70\npes2017_auto_dump=false\n\n"
-                "[resolution]\npes2017_resolution=0.8\npes2017_upscaler=fsr\npes2017_resolution_adaptive=true\npes2017_resolution_floor=8\npes2017_resolution_budget_ms=22\n\n"
-                "[graphics]\npes2017_no_msaa=false\npes2017_shadow_strength=1.5\n\n"
+                "[resolution]\npes2017_resolution=0.8\npes2017_upscaler=fsr\npes2017_resolution_adaptive=false\npes2017_resolution_floor=8\npes2017_resolution_budget_ms=22\n\n"
+                "[graphics]\npes2017_no_msaa=false\npes2017_shadow_strength=1.5\n;pes2017_no_zcull=false\n\n"
                 "[crowd]\npes2017_no_crowd=false\npes2017_crowd_percent=30\npes2017_crowd_adaptive=true\n\n"
                 "[clocks]\npes2017_clocks=true\npes2017_cpu_mhz=1224\npes2017_gpu_mhz=614\npes2017_mem_mhz=1600\n\n"
                 "[performance]\npes2017_frame_skip=true\n\n"
@@ -210,7 +215,7 @@ void platform::Initialise()
             bool renamed = false;
             for (const auto& pair : kRenamed)
                 if (std::strcmp(text, pair[0]) == 0) { std::strcpy(text, pair[1]); renamed = true; break; }
-            if (!renamed && std::strncmp(text, "PES2017_", 8) == 0) std::memmove(text + 5, text + 8, std::strlen(text + 8) + 1), std::memcpy(text, "PES17", 5);
+            if (!renamed && std::strncmp(text, "PES2017_", 8) == 0) std::memmove(text + 5, text + 7, std::strlen(text + 7) + 1), std::memcpy(text, "PES17", 5);
             for (char* end = value + std::strlen(value); end > value && (end[-1] == ' ' || end[-1] == '\t'); --end) end[-1] = '\0';
             const auto is = [&](const char* word) {
                 const char* a = value;
@@ -221,6 +226,7 @@ void platform::Initialise()
             if (is("true") || is("on") || is("yes")) value = const_cast<char*>("1");
             else if (is("false") || is("off") || is("no")) value = const_cast<char*>("0");
             setenv(text, value, 1);
+            if (g_configSummary.size() < 1800) { g_configSummary += ' '; g_configSummary += text; g_configSummary += '='; g_configSummary += value; }
         }
         std::fclose(env);
     }
@@ -439,7 +445,7 @@ namespace switch_clocks
     // The clocks the game needs, set by the game itself (no sys-clk): raised, never lowered. The
     // system puts its own back whenever the performance mode changes, so this is looked at about
     // once a second. PES17_CLOCKS=0 leaves them to sys-clk; PES17_CPU_MHZ / PES17_GPU_MHZ /
-    // PES17_MEM_MHZ pick others (0 leaves that one alone).
+    // PES17_MEM_MHZ (config.ini) pick them; a clock not named is left alone.
     void Apply()
     {
         static std::chrono::steady_clock::time_point last{};
@@ -452,16 +458,17 @@ namespace switch_clocks
         {
             tried = true;
             const char* off = std::getenv("PES17_CLOCKS");
-            const bool handheld = appletGetOperationMode() != AppletOperationMode_Console;
             auto mhz = [](const char* name, uint32_t fallback) {
                 const char* text = std::getenv(name);
                 return (text && text[0] ? uint32_t(std::atoi(text)) : fallback) * 1000000u;
             };
             if (!(off && off[0] == '0'))
             {
-                want[0] = mhz("PES17_CPU_MHZ", 1785);
-                want[1] = mhz("PES17_GPU_MHZ", handheld ? 614 : 768);
-                want[2] = mhz("PES17_MEM_MHZ", 1600);
+                // No values of its own: what config.ini says (pes2017_cpu_mhz, _gpu_mhz, _mem_mhz);
+                // a clock it does not name is left to the system (or sys-clk).
+                want[0] = mhz("PES17_CPU_MHZ", 0);
+                want[1] = mhz("PES17_GPU_MHZ", 0);
+                want[2] = mhz("PES17_MEM_MHZ", 0);
                 have = R_SUCCEEDED(clkrstInitialize());
             }
         }
