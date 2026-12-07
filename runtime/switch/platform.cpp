@@ -215,7 +215,7 @@ void platform::Initialise()
             bool renamed = false;
             for (const auto& pair : kRenamed)
                 if (std::strcmp(text, pair[0]) == 0) { std::strcpy(text, pair[1]); renamed = true; break; }
-            if (!renamed && std::strncmp(text, "PES2017_", 8) == 0) std::memmove(text + 5, text + 8, std::strlen(text + 8) + 1), std::memcpy(text, "PES17", 5);
+            if (!renamed && std::strncmp(text, "PES2017_", 8) == 0) std::memmove(text + 5, text + 7, std::strlen(text + 7) + 1), std::memcpy(text, "PES17", 5);
             for (char* end = value + std::strlen(value); end > value && (end[-1] == ' ' || end[-1] == '\t'); --end) end[-1] = '\0';
             const auto is = [&](const char* word) {
                 const char* a = value;
