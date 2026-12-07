@@ -605,9 +605,8 @@ namespace
         const auto began = std::chrono::steady_clock::now();
         const auto waited = [&] { return std::chrono::steady_clock::now() - began; };
         bool matched = false;
-        // On Android, never stall the GPU command processor for 2 seconds (which causes 0 FPS / deadlock)
-        constexpr auto kTimeout =
-            std::chrono::milliseconds(100);
+        // Never stall the command processor for long (a wait on the CPU could deadlock it).
+        constexpr auto kTimeout = std::chrono::milliseconds(100);
         while (Running())
         {
             DeliverOcclusionQueries();

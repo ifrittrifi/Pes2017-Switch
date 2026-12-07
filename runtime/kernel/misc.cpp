@@ -90,14 +90,6 @@ PPC_FUNC(__imp__KeDelayExecutionThread)
             const int64_t ns = -v * 100;
             kernel::ThreadDelays().sleeps++;
             kernel::ThreadDelays().sleptNs += uint64_t(ns);
-            {
-                // The job scheduler (routine 83A75E38's thread running sub_83A76448):
-                // what it asks to sleep, to compare with the 1065 ms it keeps.
-                static std::atomic<uint32_t> schedulerSleeps{ 0 };
-                const char* who = crash::CurrentThreadName();
-                if (who && (std::strstr(who, "guest thread 8 ") || std::strstr(who, "guest thread 9 ")) && schedulerSleeps++ < 60)
-                    LOGW("sleep on '%s': %.3f ms (interval %lld, from %08X)", who, double(ns) / 1e6, (long long)v, uint32_t(ctx.lr));
-            }
             if (kernel::WindowTraceOn()) kernel::WindowTrace("sleep", crash::CurrentThreadName(), uint32_t(ns / 1000), uint32_t(ctx.lr), "us");
             static std::atomic<uint32_t> longSleeps{ 0 };
             if (ns >= 50'000'000ll && longSleeps++ < 60)
