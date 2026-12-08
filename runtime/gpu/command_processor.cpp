@@ -1,6 +1,7 @@
 // The command processor: executes the PM4 stream the title's own D3D9 builds,
 // the way the Xenos front end does -- registers, constants, shader loads,
 // memory writes, waits, events and draws, in stream order.
+#include "../env.h"
 #include "../fence_wait.h"
 #include <ppc_recomp_shared.h>
 #include "internal.h"
@@ -23,6 +24,7 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <sched.h>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -607,10 +609,18 @@ namespace
         bool matched = false;
         // Never stall the command processor for long (a wait on the CPU could deadlock it).
         constexpr auto kTimeout = std::chrono::milliseconds(100);
+        // A wake from a sleep costs the console far more than the sleep asked for, and the
+        // value waited on is written by a guest thread that is usually about to do it: look
+        // for it for a moment, yielding to other threads, before going to sleep. The GPU sat
+        // idle for about a third of each frame between submissions while this slept.
+        static const int64_t spinUs = int64_t(env::Number("PES17_REGMEM_SPIN_US", 300));
         while (Running())
         {
             DeliverOcclusionQueries();
-            std::this_thread::sleep_for(std::chrono::microseconds(50));
+            if (std::chrono::duration_cast<std::chrono::microseconds>(waited()).count() < spinUs)
+                sched_yield();
+            else
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
             if (checkMatches()) { matched = true; break; }
             if (waited() > kTimeout) break;
         }
