@@ -311,6 +311,10 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
         else PlaceThread(self, NthCore(2));
         svcSetThreadPriority(self, kAudioPriority);
         break;
+    case ThreadAffinityRole::AudioEngine:
+        // Placement stays as PerformanceCore gave it; only the priority rises.
+        svcSetThreadPriority(self, kAudioPriority);
+        break;
     case ThreadAffinityRole::PerformanceCore:
         PlaceThread(self, NthCore(g_nextCore.fetch_add(1, std::memory_order_relaxed)));
         break;

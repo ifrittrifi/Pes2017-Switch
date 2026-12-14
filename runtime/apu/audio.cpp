@@ -204,7 +204,9 @@ namespace
                 }
                 // Resynchronise if falling behind (e.g. process paused or long frame)
                 // to prevent rapid burst catch-up callbacks
-                if (pick->next + kFrameInterval < now)
+                // A callback up to 64 ms late is caught up with quick ones rather than skipped: a
+                // skipped one is a gap in the sound, and the queue never refills afterward.
+                if (pick->next + 12 * kFrameInterval < now)
                     pick->next = now + kFrameInterval;
                 else
                     pick->next += kFrameInterval;

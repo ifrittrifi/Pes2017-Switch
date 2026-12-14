@@ -34,6 +34,7 @@ namespace platform
         WorkerCore,      // Background shader warmup / audio / file I/O
         RenderCore,      // GPU ring consumer / presenter: off the prime core the main thread is on
         AudioCore,       // audio mixer: must never starve (Switch: the 4th core when granted)
+        AudioEngine,     // the title's XAudio2 engine thread: the mixer's callback waits on it, so it runs at the mixer's priority
         Default          // OS scheduler default
     };
 

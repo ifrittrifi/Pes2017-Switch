@@ -115,6 +115,11 @@ namespace
             Dispatcher* gate = &resumeGate;
             Wait(&gate, 1, false, nullptr);
             platform::SetThreadAffinity(platform::ThreadAffinityRole::PerformanceCore);
+            // The mixer callback (priority above everything) blocks on this thread's "done"
+            // event every 5.3 ms, so at the guest's priority a busy match made every late
+            // mix an audible gap. 83A1B7D0 is XAudio2's engine thread in PES 2017's XEX.
+            if (startAddress == 0x83A1B7D0)
+                platform::SetThreadAffinity(platform::ThreadAffinityRole::AudioEngine);
 
             // ExCreateThread's fourth argument is XAPI's thread-startup shim, and the
             // kernel enters that rather than the routine: it installs the per-thread state

@@ -9,6 +9,7 @@ extern "C"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -31,9 +32,17 @@ namespace
     bool g_initialised = false;
     std::mutex g_lock;
 
+    // The fold-down adds the centre and the rear to the front, which in a loud passage goes past
+    // full scale; a hard clip there is the harsh crackle. Below 0.8 the signal passes unchanged;
+    // above it bends smoothly toward 1.0.
     inline int16_t ToPcm16(float v)
     {
-        v = v < -1.0f ? -1.0f : (v > 1.0f ? 1.0f : v);
+        const float a = v < 0.0f ? -v : v;
+        if (a > 0.8f)
+        {
+            const float bent = 0.8f + 0.2f * std::tanh((a - 0.8f) * 5.0f);
+            v = v < 0.0f ? -bent : bent;
+        }
         return static_cast<int16_t>(std::lrintf(v * 32767.0f));
     }
 
@@ -84,6 +93,21 @@ bool switch_audio::Initialise()
         LOGW("audio: audoutStartAudioOut failed 0x%08X", rc);
         audoutExit();
         return false;
+    }
+    // Silence queued ahead of the mixer, so a callback that is a few milliseconds late finds
+    // audio still playing instead of an empty queue. PES17_AUDIO_PREFILL frames of 5.333 ms.
+    {
+        const char* text = std::getenv("PES17_AUDIO_PREFILL");
+        const uint32_t frames = std::min<uint32_t>(text ? uint32_t(std::atoi(text)) : 4u, kPoolSize / 2);
+        for (uint32_t i = 0; i < frames && g_freeCount; ++i)
+        {
+            AudioOutBuffer* buffer = g_free[--g_freeCount];
+            std::memset(buffer->buffer, 0, kBufferBytes);
+            buffer->data_offset = 0;
+            buffer->data_size = kFrameBytes;
+            if (R_FAILED(audoutAppendAudioOutBuffer(buffer))) { g_free[g_freeCount++] = buffer; break; }
+            ++g_outstanding;
+        }
     }
     g_initialised = true;
     return true;
