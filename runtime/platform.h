@@ -3,6 +3,7 @@
 // spell differently. Everything else goes through the C++ library or SDL.
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace platform
 {
@@ -13,6 +14,9 @@ namespace platform
     void Initialise();
     // What Initialise read from the settings file (config.ini), for the log; empty if none.
     const char* ConfigSummary();
+    // The system's text dialog. Blocks until it closes; true, with `out` in UTF-8, if the user
+    // accepted a text. Not on the main thread of a frame loop.
+    bool ShowKeyboard(const char* header, const char* initial, uint32_t maxChars, std::string& out);
 
     // The system's id for the calling thread, as a profiler shows it.
     uint32_t ThreadId();

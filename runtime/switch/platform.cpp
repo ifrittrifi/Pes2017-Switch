@@ -125,6 +125,22 @@ namespace
 namespace { std::string g_configSummary; }
 const char* platform::ConfigSummary() { return g_configSummary.c_str(); }
 
+bool platform::ShowKeyboard(const char* header, const char* initial, uint32_t maxChars, std::string& out)
+{
+    SwkbdConfig keyboard;
+    if (R_FAILED(swkbdCreate(&keyboard, 0))) return false;
+    swkbdConfigMakePresetDefault(&keyboard);
+    if (header && *header) swkbdConfigSetHeaderText(&keyboard, header);
+    if (initial && *initial) swkbdConfigSetInitialText(&keyboard, initial);
+    swkbdConfigSetStringLenMax(&keyboard, maxChars && maxChars < 500 ? maxChars : 500);
+    char text[0x800] = {};
+    const Result rc = swkbdShow(&keyboard, text, sizeof text);
+    swkbdClose(&keyboard);
+    if (R_FAILED(rc)) return false;
+    out = text;
+    return true;
+}
+
 void platform::Initialise()
 {
     g_mainThreadId = CurrentThreadId();

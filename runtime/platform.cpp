@@ -20,6 +20,7 @@
 
 void platform::Initialise() {}
 const char* platform::ConfigSummary() { return ""; }
+bool platform::ShowKeyboard(const char*, const char*, uint32_t, std::string&) { return false; }
 uint32_t platform::ThreadId() { return uint32_t(gettid()); }
 bool platform::IsMainThread() { return gettid() == getpid(); }
 

@@ -631,15 +631,75 @@ namespace
     }
 }
 
+namespace
+{
+    std::string GuestUtf16ToUtf8(uint32_t a, size_t max)
+    {
+        std::string s;
+        if (!a) return s;
+        for (size_t i = 0; i < max; i++)
+        {
+            uint32_t c = Load16(a + uint32_t(i * 2));
+            if (!c) break;
+            if (c >= 0xD800 && c < 0xDC00 && i + 1 < max)
+            {
+                const uint32_t low = Load16(a + uint32_t((i + 1) * 2));
+                if (low >= 0xDC00 && low < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00); i++; }
+            }
+            if (c < 0x80) s.push_back(char(c));
+            else if (c < 0x800) { s.push_back(char(0xC0 | (c >> 6))); s.push_back(char(0x80 | (c & 0x3F))); }
+            else if (c < 0x10000) { s.push_back(char(0xE0 | (c >> 12))); s.push_back(char(0x80 | ((c >> 6) & 0x3F))); s.push_back(char(0x80 | (c & 0x3F))); }
+            else { s.push_back(char(0xF0 | (c >> 18))); s.push_back(char(0x80 | ((c >> 12) & 0x3F))); s.push_back(char(0x80 | ((c >> 6) & 0x3F))); s.push_back(char(0x80 | (c & 0x3F))); }
+        }
+        return s;
+    }
+}
+
 PPC_FUNC(__imp__XamShowKeyboardUI)
 {
-    // (User, Flags, Default, Title, Description, Buffer, Length, Overlapped). On the phone the app shows a
-    // text dialog; the answer is written into Buffer as big-endian UTF-16 and the overlapped completed.
+    // (User, Flags, Default, Title, Description, Buffer, Length, Overlapped). The system's text dialog
+    // answers on a thread of its own; the answer is written into Buffer as big-endian UTF-16 and the
+    // overlapped completed, which is what the title polls.
     const uint32_t defaultText = ctx.r5.u32, title = ctx.r6.u32, description = ctx.r7.u32;
     const uint32_t buffer = ctx.r8.u32, length = ctx.r9.u32, overlapped = ctx.r10.u32;
-    (void)defaultText; (void)title; (void)description; (void)buffer; (void)length;
-    if (overlapped) { CompleteOverlappedEx(overlapped, X_ERROR_CANCELLED, X_ERROR_CANCELLED, 0); ctx.r3.u64 = X_ERROR_IO_PENDING; }
-    else ctx.r3.u64 = X_ERROR_CANCELLED;
+    bool refused;
+    {
+        std::lock_guard lock(g_keyboardLock);
+        refused = g_keyboardOpen || !buffer || length < 2;
+        if (!refused) g_keyboardOpen = true;
+    }
+    if (refused)
+    {
+        if (overlapped) { CompleteOverlappedEx(overlapped, X_ERROR_CANCELLED, X_ERROR_CANCELLED, 0); ctx.r3.u64 = X_ERROR_IO_PENDING; }
+        else ctx.r3.u64 = X_ERROR_CANCELLED;
+        return;
+    }
+    KeyboardRequest request;
+    request.buffer = buffer; request.length = length; request.overlapped = overlapped;
+    std::string header = GuestUtf16ToUtf8(title, 128);
+    if (header.empty()) header = GuestUtf16ToUtf8(description, 128);
+    const std::string initial = GuestUtf16ToUtf8(defaultText, 256);
+    LOGW("keyboard: opened \"%s\", starts with \"%s\", up to %u characters, overlapped %08X",
+         header.c_str(), initial.c_str(), length - 1, overlapped);
+    PostNotification(kXnSysUi, 1);
+
+    const auto run = [request, header, initial] {
+        std::string text;
+        const bool ok = platform::ShowKeyboard(header.c_str(), initial.c_str(), request.length - 1, text);
+        { std::lock_guard lock(g_keyboardLock); g_keyboardOpen = false; }
+        Answer(request, ok, text);
+        return ok;
+    };
+    if (overlapped)
+    {
+        Store32(overlapped, X_ERROR_IO_PENDING);
+        std::thread(run).detach();
+        ctx.r3.u64 = X_ERROR_IO_PENDING;
+    }
+    else
+    {
+        ctx.r3.u64 = run() ? X_ERROR_SUCCESS : X_ERROR_CANCELLED;
+    }
 }
 
 // XamInputGetKeystrokeEx is in keystroke.cpp.
