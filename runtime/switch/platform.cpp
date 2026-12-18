@@ -276,10 +276,6 @@ void platform::Initialise()
             setenv("PES17_UPSCALER", "fsr", 1);
     }
 
-    // An even 30 a second by default: every other frame is drawn (renderer_resolve.cpp), so the load
-    // halves with no change to size or graphics. PES17_LOCK_30=0 in config.ini draws every frame.
-    if (!std::getenv("PES17_LOCK_30")) setenv("PES17_LOCK_30", "1", 1);
-
     // The console's capture button: homebrew starts with it refused.
     appletSetScreenShotPermission(AppletScreenShotPermission_Enable);
 

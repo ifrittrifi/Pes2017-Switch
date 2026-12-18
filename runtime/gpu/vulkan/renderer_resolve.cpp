@@ -1088,15 +1088,10 @@ void vk::renderer::Swap(uint32_t frontBuffer)
         // burst of resolves for the two players on show is behind for a few swaps and was starting it.
         static uint32_t over = 0;
         over = behind >= 2 ? over + 1 : 0;
-        // PES17_LOCK_30 (on the console by default; 0 turns it off): every other frame is drawn, always,
-        // so the picture changes at an even 30 a second and the GPU's work is halved. The title keeps its
-        // own 60 -- game speed is unchanged -- and nothing about the picture's size or quality moves.
-        static const bool lock30 = env::Real("PES17_LOCK_30", 0.0) > 0.0;
-        const bool locked = lock30 && g.swapTick > 300;
         if (enabled && settled && over >= 20) { active = true; calm = 0; }
         else if (active && behind == 0 && ++calm > 60) active = false;
         if (!settled) active = false;
-        g.skipFrame = ((enabled && active) || locked) && !wasSkipped;
+        g.skipFrame = enabled && active && !wasSkipped;
         g.skipRun = g.skipFrame ? g.skipRun + 1 : 0;
         if (wasSkipped) { g.skippedFrames++; return; }
     }
