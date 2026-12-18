@@ -113,6 +113,8 @@ namespace kernel
 
     // XNotify: queues a notification for every listener that asked for its area.
     void PostNotification(uint32_t id, uint32_t param);
+    // Work on a thread of the platform's own: std::thread started from a game thread brings the console down.
+    void RunDetached(std::function<void()> work);
     // An accepted Xbox LIVE invitation: XInviteGetAcceptedInfo reports it from
     // here on, and the title is told it arrived.
     void AcceptInvite(uint64_t inviterAccount, const uint8_t* session60, bool fromInvite);

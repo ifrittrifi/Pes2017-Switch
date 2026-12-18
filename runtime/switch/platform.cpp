@@ -133,11 +133,29 @@ bool platform::ShowKeyboard(const char* header, const char* initial, uint32_t ma
     if (header && *header) swkbdConfigSetHeaderText(&keyboard, header);
     if (initial && *initial) swkbdConfigSetInitialText(&keyboard, initial);
     swkbdConfigSetStringLenMax(&keyboard, maxChars && maxChars < 500 ? maxChars : 500);
+    swkbdConfigSetReturnButtonFlag(&keyboard, 0);          // one line, as pes13-nx's keyboard
     char text[0x800] = {};
     const Result rc = swkbdShow(&keyboard, text, sizeof text);
     swkbdClose(&keyboard);
+    // The button that pressed the keyboard's OK is still down when the applet gives the controller back,
+    // and the title reads it as a press of its own: its OK again, so the screen came back to where it was.
+    // pes13-nx waits for the buttons to come up before the title is answered.
+    {
+        PadState pad;
+        padInitializeAny(&pad);
+        const uint64_t deadline = armGetSystemTick() + armNsToTicks(1000000000ull);
+        while (armGetSystemTick() < deadline)
+        {
+            padUpdate(&pad);
+            if (padGetButtons(&pad) == 0) break;
+            svcSleepThread(16000000ll);
+        }
+    }
     if (R_FAILED(rc)) return false;
     out = text;
+    // A name of spaces, or one ending in one, is not a name the title keeps.
+    const size_t first = out.find_first_not_of(" \t"), last = out.find_last_not_of(" \t");
+    out = first == std::string::npos ? std::string(initial ? initial : "") : out.substr(first, last - first + 1);
     return true;
 }
 
@@ -257,6 +275,11 @@ void platform::Initialise()
         if (!std::getenv("PES17_UPSCALER") && std::strtod(std::getenv("PES17_SCENE_SCALE"), nullptr) < 1.0)
             setenv("PES17_UPSCALER", "fsr", 1);
     }
+
+    // Lighter by default: the scene's scale follows the GPU time (down to half of 1280x720, up to the
+    // size chosen above), so a heavy moment drops the resolution rather than the frame rate.
+    // PES17_LOAD_SCALE=0 in config.ini turns it off.
+    if (!std::getenv("PES17_LOAD_SCALE")) setenv("PES17_LOAD_SCALE", "1", 1);
 
     // The console's capture button: homebrew starts with it refused.
     appletSetScreenShotPermission(AppletScreenShotPermission_Enable);

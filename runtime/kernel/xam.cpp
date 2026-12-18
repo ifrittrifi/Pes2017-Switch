@@ -13,7 +13,10 @@
 #include "../signin.h"
 #include "../online/service.h"
 
+#include "../platform.h"
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <array>
 #include <cstring>
 #include <cstdio>
@@ -343,6 +346,24 @@ PPC_FUNC(__imp__XamUserAreUsersFriends)
 
 PPC_FUNC(__imp__XamUserCreateStatsEnumerator){ ctx.r3.u64 = X_ERROR_NOT_FOUND; }
 
+void kernel::RunDetached(std::function<void()> work)
+{
+    auto* held = new std::function<void()>(std::move(work));
+    const bool started = platform::StartThread(
+        [](void* raw)
+        {
+            std::unique_ptr<std::function<void()>> owned(static_cast<std::function<void()>*>(raw));
+            (*owned)();
+        },
+        held, 256 * 1024, "xam dialog");
+    if (!started)
+    {
+        LOGE("xam: a dialog thread could not be started; answering at once");
+        (*held)();
+        delete held;
+    }
+}
+
 // (panes, flags). The console's sign-in screen, which is signin.h's here; the
 // title hears of what was chosen as a change of who is signed in.
 PPC_FUNC(__imp__XamShowSigninUI)
@@ -367,7 +388,21 @@ PPC_FUNC(__imp__XamShowDeviceSelectorUI)
     if (auto* deviceId = GuestPtr<be32>(ctx.r7.u32)) *deviceId = kSaveDeviceId;
     const uint32_t overlapped = ctx.r8.u32;
     if (!overlapped) { ctx.r3.u64 = X_ERROR_SUCCESS; return; }
-    CompleteOverlapped(overlapped, X_ERROR_SUCCESS);
+    LOGW("xam: device selector: user %u, type %u, flags %08X, overlapped %08X", ctx.r3.u32, ctx.r4.u32,
+         ctx.r5.u32, overlapped);
+    std::fflush(stderr);
+    // As the console (and Xenia) do it: the call is pending while a system dialog opens and closes,
+    // and the title hears both through XN_SYS_UI.
+    auto* pending = GuestPtr<XOverlapped>(overlapped);
+    pending->result = X_ERROR_IO_PENDING;
+    if (auto event = LookupHandleAs<Event>(uint32_t(pending->event))) event->Reset();
+    PostNotification(0x9, 1);
+    RunDetached([overlapped] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CompleteOverlapped(overlapped, X_ERROR_SUCCESS);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        PostNotification(0x9, 0);
+    });
     ctx.r3.u64 = X_ERROR_IO_PENDING;
 }
 PPC_FUNC(__imp__XamShowMessageBoxUIEx)     { ctx.r3.u64 = X_ERROR_NOT_FOUND; }
@@ -1078,6 +1113,8 @@ PPC_FUNC(__imp__XamUserCreateAchievementEnumerator)
 // (user, device, contentType, flags, itemCount, bufferSizeOut, handleOut)
 PPC_FUNC(__imp__XamContentCreateEnumerator)
 {
+    LOGW("storage: enumerate content (device %u, type %u)", ctx.r4.u32, ctx.r5.u32);
+    std::fflush(stderr);
     const uint32_t handle = NewEnumerator(0);
     if (auto enumerator = LookupHandleAs<Enumerator>(handle))
         enumerator->items = kernel::ListContent(ctx.r4.u32, ctx.r5.u32);

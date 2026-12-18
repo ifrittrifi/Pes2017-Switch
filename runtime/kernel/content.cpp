@@ -21,6 +21,8 @@
 #include "objects.h"
 #include "../guest.h"
 #include "../log.h"
+#include "../crash.h"
+#include <atomic>
 #include "../env.h"
 
 #include <cstdlib>
@@ -121,6 +123,19 @@ namespace
     }
 }
 
+namespace
+{
+    // The first storage calls, written through at once: where the save flow gives up is
+    // what these say, and a crash right after must not lose them.
+    void TellStorage(const char* what, uint32_t first, uint32_t second)
+    {
+        static std::atomic<int> told{ 0 };
+        if (told++ >= 64) return;
+        LOGW("storage: %s (%08X, %08X) on '%s'", what, first, second, crash::CurrentThreadName());
+        std::fflush(stderr);
+    }
+}
+
 const fs::path& kernel::SaveRoot()
 {
     // Beside the runtime, not inside the game root: the game root is the disc.
@@ -148,11 +163,13 @@ GUEST_HOOK(T_Memcard_InitializeSystem)
 // "no" here is the save-device prompt.
 PPC_FUNC(__imp__XamContentGetDeviceState)
 {
+    TellStorage("device state", ctx.r3.u32, ctx.r4.u32);
     const uint32_t deviceId = ctx.r3.u32;
     const uint32_t result = (deviceId == kSaveDeviceId) ? X_ERROR_SUCCESS
                                                         : X_ERROR_DEVICE_NOT_CONNECTED;
+    // With an overlapped block the call is asynchronous, and the title looks for exactly "pending".
     CompleteOverlapped(ctx.r4.u32, result);
-    ctx.r3.u64 = result;
+    ctx.r3.u64 = ctx.r4.u32 ? X_ERROR_IO_PENDING : result;
 }
 
 // XDEVICE_DATA { id, type, totalBytes, freeBytes, friendlyName[28] }. The title
@@ -160,6 +177,7 @@ PPC_FUNC(__imp__XamContentGetDeviceState)
 // save if it does not fit, so the numbers have to be real enough to pass.
 PPC_FUNC(__imp__XamContentGetDeviceData)
 {
+    TellStorage("device data", ctx.r3.u32, ctx.r4.u32);
     const uint32_t deviceId = ctx.r3.u32;
     if (deviceId != kSaveDeviceId) { ctx.r3.u64 = X_ERROR_DEVICE_NOT_CONNECTED; return; }
 
@@ -184,6 +202,7 @@ PPC_FUNC(__imp__XamContentGetDeviceData)
 // happened so it knows whether there is a save in there to read.
 PPC_FUNC(__imp__XamContentCreateEx)
 {
+    TellStorage("content create", ctx.r4.u32, ctx.r6.u32);
     const uint32_t rootName    = ctx.r4.u32;
     const uint32_t contentData = ctx.r5.u32;
     const uint32_t flags       = ctx.r6.u32;
@@ -258,9 +277,20 @@ PPC_FUNC(__imp__XamContentCreateEx)
 
     // XCONTENT_NEW / XCONTENT_EXISTING, and a licence mask of nothing, which is
     // what a package made on this console rather than bought carries.
-    if (auto* d = GuestPtr<be32>(dispositionOut)) *d = existed ? 2u : 1u;
+    //
+    // As Xenia answers it: a package that was emptied for a new save is a *new* one (1), not an
+    // existing one (2) -- reporting "existing" for the emptied package made the title look for a
+    // save in it and give up -- and a refused call reports neither (0). With an overlapped block
+    // the call says "pending" and the result comes through the block, the disposition as its length.
+    const uint32_t disposition_ = result ? 0u : (existed && !clear) ? 2u : 1u;
+    if (auto* d = GuestPtr<be32>(dispositionOut)) *d = disposition_;
     if (auto* l = GuestPtr<be32>(licenseOut)) *l = 0;
-    CompleteOverlapped(overlapped, result);
+    if (overlapped)
+    {
+        CompleteOverlappedEx(overlapped, result, result, disposition_);
+        ctx.r3.u64 = X_ERROR_IO_PENDING;
+        return;
+    }
     ctx.r3.u64 = result;
 }
 
@@ -269,7 +299,7 @@ PPC_FUNC(__imp__XamContentClose)
     const std::string drive = GuestString(ctx.r3.u32, 32);
     if (!drive.empty()) UnmountDevice(drive);
     CompleteOverlapped(ctx.r4.u32, X_ERROR_SUCCESS);
-    ctx.r3.u64 = X_ERROR_SUCCESS;
+    ctx.r3.u64 = ctx.r4.u32 ? X_ERROR_IO_PENDING : X_ERROR_SUCCESS;   // as Xenia: pending with an overlapped block
 }
 
 PPC_FUNC(__imp__XamContentDelete)
@@ -299,7 +329,7 @@ PPC_FUNC(__imp__XamContentDelete)
         }
     }
     CompleteOverlapped(ctx.r5.u32, result);
-    ctx.r3.u64 = result;
+    ctx.r3.u64 = ctx.r5.u32 ? X_ERROR_IO_PENDING : result;
 }
 
 // The packages on the save device as XCONTENT_DATA records, for XamContentCreateEnumerator.

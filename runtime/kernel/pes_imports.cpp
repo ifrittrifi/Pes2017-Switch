@@ -627,7 +627,7 @@ namespace
         // The title only takes the answer while it believes the system UI is still up (the handler of its
         // completion checks the flags XN_SYS_UI sets), so "closed" follows the completion, a moment later.
         if (dialogClosed)
-            std::thread([] { std::this_thread::sleep_for(std::chrono::milliseconds(500)); PostNotification(kXnSysUi, 0); }).detach();
+            RunDetached([] { std::this_thread::sleep_for(std::chrono::milliseconds(500)); PostNotification(kXnSysUi, 0); });
     }
 }
 
@@ -693,7 +693,7 @@ PPC_FUNC(__imp__XamShowKeyboardUI)
     if (overlapped)
     {
         Store32(overlapped, X_ERROR_IO_PENDING);
-        std::thread(run).detach();
+        RunDetached(run);
         ctx.r3.u64 = X_ERROR_IO_PENDING;
     }
     else
