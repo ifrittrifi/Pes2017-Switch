@@ -276,11 +276,6 @@ void platform::Initialise()
             setenv("PES17_UPSCALER", "fsr", 1);
     }
 
-    // Lighter by default: the scene's scale follows the GPU time (down to half of 1280x720, up to the
-    // size chosen above), so a heavy moment drops the resolution rather than the frame rate.
-    // PES17_LOAD_SCALE=0 in config.ini turns it off.
-    if (!std::getenv("PES17_LOAD_SCALE")) setenv("PES17_LOAD_SCALE", "1", 1);
-
     // The console's capture button: homebrew starts with it refused.
     appletSetScreenShotPermission(AppletScreenShotPermission_Enable);
 

@@ -239,9 +239,9 @@ bool vk::renderer::Initialise()
             // player chose is the most it will be, and half of 1280x720 the least. The GPU time the
             // load rule keeps the passes under is a share of one frame at the rate the title is
             // held to.
-            const bool both = env::Flag("PES17_DYNAMIC_SCALE");
-            g.heatScale = both || env::Flag("PES17_HEAT_SCALE");
-            g.loadScale = both || env::Flag("PES17_LOAD_SCALE");
+            // Dynamic scaling is removed: the scene stays at the size chosen (PES17_SCENE_SCALE).
+            g.heatScale = false;
+            g.loadScale = false;
             g.dynamicScale = g.heatScale || g.loadScale;
             if (g.dynamicScale)
             {
